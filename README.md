@@ -8,7 +8,8 @@ and all data is stored **only on your phone**.
 | | |
 |---|---|
 | 💬 **Chat to log expenses** | Type it like a text message: `lunch 1200`, `450 coffee`, `taxi 1.5k #transport`, `groceries 3200 yesterday`. Start with `+` or use words like `salary` / `received` for cash in: `+150000 salary`. Several lines add several entries. Commands: `today`, `week`, `month`, `balance`, `recent`, `undo`, `help`. |
-| ✉️ **Bank SMS import** (Android) | Reads bank and card alerts such as *"LKR 2,500.00 debited … at KEELLS SUPER"*, and credit alerts (*"LKR 50,000.00 credited…"*), works out the amount, merchant or sender and category, and skips OTPs, promotions and balance lines. **Only SMS from tracked senders are read** (just `SAMPATHTXN` by default; editable on the SMS screen). Every other SMS is ignored. Import them yourself or turn on **auto-import**. |
+| ✉️ **Bank SMS import** (Android) | Reads bank and card alerts such as *"LKR 2,500.00 debited … at KEELLS SUPER"*, and credit alerts (*"LKR 50,000.00 credited…"*), works out the amount, merchant or sender and category, and skips OTPs, promotions and balance lines. **Only SMS from tracked senders are read** (just `SAMPATHTXN` by default; editable on the SMS screen). Every other SMS is ignored. Import them yourself or turn on **auto-import**, which also checks in the background (about every 15 minutes, when Android allows it). |
+| ❓ **"What was this for?"** | When a cash-out lands in **Other** and you haven't said what it was, you get a notification. **Reply** in it (e.g. `lunch with Saman`) and the entry is renamed and sorted; **Keep as Other** leaves it. More than 3 at once become one summary, and unanswered ones are listed on Home. Turn it off in Settings. |
 | ↗️ **Share from any messaging app** | In WhatsApp, Messages, Telegram and other apps, long-press a message → **Share** → **Expense Tracker**. It's logged straight away. |
 | 🏠 **Cash-flow overview** | Cash in, cash out and net (in − out) for the month and since your tracking start date, a daily cash-out chart, breakdowns of where money went and came from, and a cash-out budget bar. |
 | 📅 **Tracking start date** | Nothing before the start date (default 10 Nov 2026, editable in Settings) is counted, listed or imported. Older entries are hidden, not deleted. |
@@ -38,6 +39,8 @@ code is cross-platform (chat, manual entry and charts all work on iOS), but this
 - **React Native 0.88 + Expo SDK 58**, TypeScript
 - **expo-sqlite**: local database on the phone
 - **Custom native module** (`modules/sms-reader`, Kotlin): reads the SMS inbox on Android
+- **expo-notifications** + **expo-background-task**: local "What was this for?" notifications and the background SMS check
+- **Inter** and **Ionicons**: iOS-style text and icons on Android
 - **expo-sharing**: receives text shared from other apps, and exports CSV
 - **GitHub Actions**: builds and publishes the APK in the cloud (`.github/workflows/android.yml`)
 
@@ -47,12 +50,15 @@ code is cross-platform (chat, manual entry and charts all work on iOS), but this
 src/
   App.tsx                 tabs, share handling, SMS auto-import
   screens/                Home, Chat, SMS, Settings
-  components/             ExpenseEditor (add/edit sheet), ExpenseRow
+  components/             ui (iOS-style building blocks), ExpenseEditor (add/edit sheet), ExpenseRow
   lib/
     parser.ts             turns messages / bank SMS into cash-in / cash-out entries (unit tested)
     ledger.ts             cash-flow maths: in, out, net, tracking start (unit tested)
     categories.ts         categories + keyword-based auto-categorisation
     chatBot.ts            chat commands and replies
+    reasons.ts            which cash-outs to ask about, and what an answer means (unit tested)
+    askReason.ts          the "What was this for?" notifications
+    backgroundTasks.ts    SMS check and notification replies while the app is closed
     db.ts                 SQLite storage
     sms.ts                SMS scan / import / auto-import
 modules/sms-reader/       native Android SMS module (Kotlin)

@@ -1,45 +1,65 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { getCategory } from '../lib/categories';
 import type { Expense } from '../lib/db';
 import { formatMoney, formatTime } from '../lib/format';
 import { useTheme } from '../theme';
+import { IconTile, Text } from './ui';
 
 const SOURCE_LABEL: Record<Expense['source'], string> = {
   manual: '',
-  chat: '💬 chat',
-  sms: '✉️ SMS',
-  share: '↗️ shared',
+  chat: 'Chat',
+  sms: 'SMS',
+  share: 'Shared',
 };
 
-export function ExpenseRow({ expense, currency, onPress }: { expense: Expense; currency: string; onPress?: () => void }) {
+type Props = {
+  expense: Expense;
+  currency: string;
+  /** Rounds the corners so a day's rows form one iOS grouped list. */
+  first: boolean;
+  last: boolean;
+  onPress: () => void;
+};
+
+export function ExpenseRow({ expense, currency, first, last, onPress }: Props) {
   const t = useTheme();
   const c = getCategory(expense.category);
-  const source = SOURCE_LABEL[expense.source];
+  const income = expense.type === 'income';
+  const details = [c.label, formatTime(expense.date), SOURCE_LABEL[expense.source]].filter(Boolean).join(' · ');
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => [styles.row, { opacity: pressed ? 0.6 : 1 }]}>
-      <View style={[styles.icon, { backgroundColor: c.color + '22' }]}>
-        <Text style={{ fontSize: 20 }}>{c.emoji}</Text>
-      </View>
-      <View style={{ flex: 1 }}>
-        <Text style={[styles.note, { color: t.text }]} numberOfLines={1}>
-          {expense.note}
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      style={({ pressed }) => [
+        styles.row,
+        { backgroundColor: pressed ? t.fill : t.card },
+        first && styles.first,
+        last && styles.last,
+      ]}
+    >
+      <IconTile name={c.icon} color={c.color} size={36} />
+      <View style={[styles.content, !last && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.border }]}>
+        <View style={{ flex: 1 }}>
+          <Text style={{ fontSize: 16 }} numberOfLines={1}>
+            {expense.note}
+          </Text>
+          <Text style={{ color: t.muted, fontSize: 13, marginTop: 2 }} numberOfLines={1}>
+            {details}
+          </Text>
+        </View>
+        <Text style={[styles.amount, { color: income ? t.success : t.text }]}>
+          {income ? '+' : '−'}
+          {formatMoney(expense.amount, currency)}
         </Text>
-        <Text style={{ color: t.muted, fontSize: 12 }} numberOfLines={1}>
-          {c.label} · {formatTime(expense.date)}
-          {source ? ` · ${source}` : ''}
-        </Text>
       </View>
-      <Text style={[styles.amount, { color: expense.type === 'income' ? t.success : t.text }]}>
-        {expense.type === 'income' ? '+' : '−'}
-        {formatMoney(expense.amount, currency)}
-      </Text>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, gap: 12 },
-  icon: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
-  note: { fontSize: 15, fontWeight: '600' },
-  amount: { fontSize: 15, fontWeight: '700' },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 14 },
+  content: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11, paddingRight: 14 },
+  first: { borderTopLeftRadius: 12, borderTopRightRadius: 12 },
+  last: { borderBottomLeftRadius: 12, borderBottomRightRadius: 12 },
+  amount: { fontSize: 16, fontWeight: '500', fontVariant: ['tabular-nums'] },
 });

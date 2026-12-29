@@ -1,21 +1,11 @@
 import { useEffect, useState } from 'react';
-import {
-  Alert,
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { categoriesFor, type CategoryId, type EntryType, guessCategory } from '../lib/categories';
 import { addExpense, deleteExpense, type Expense, getTrackingStart, updateExpense } from '../lib/db';
 import { formatDate, fromIsoDate, toIsoDate } from '../lib/format';
 import { useTheme } from '../theme';
+import { FieldRow, Group, IconTile, Row, SegmentedControl, Text, TextButton, TextInput } from './ui';
 
 type Props = {
   visible: boolean;
@@ -27,6 +17,11 @@ type Props = {
 };
 
 const DAY = 86400000;
+
+const TYPES = [
+  { id: 'expense', label: 'Cash Out' },
+  { id: 'income', label: 'Cash In' },
+] as const;
 
 export function ExpenseEditor({ visible, expense, currency, initialType = 'expense', onClose }: Props) {
   const t = useTheme();
@@ -45,7 +40,8 @@ export function ExpenseEditor({ visible, expense, currency, initialType = 'expen
     setAmount(expense ? String(expense.amount) : '');
     setNote(expense?.note ?? '');
     setCategory(expense?.category ?? (startType === 'income' ? 'income' : 'other'));
-    setCategoryTouched(!!expense);
+    // When asking what it was for, let the answer pick the category.
+    setCategoryTouched(!!expense && expense.ask === 0);
     setDateText(toIsoDate(expense?.date ?? Date.now()));
   }, [visible, expense, initialType]);
 
@@ -108,120 +104,101 @@ export function ExpenseEditor({ visible, expense, currency, initialType = 'expen
   };
 
   const quickDates = [
-    { label: 'Today', value: toIsoDate(Date.now()) },
-    { label: 'Yesterday', value: toIsoDate(Date.now() - DAY) },
-    { label: '2 days ago', value: toIsoDate(Date.now() - 2 * DAY) },
+    { label: 'Today', id: toIsoDate(Date.now()) },
+    { label: 'Yesterday', id: toIsoDate(Date.now() - DAY) },
+    { label: '2 Days Ago', id: toIsoDate(Date.now() - 2 * DAY) },
   ];
+
+  const asking = !!expense && expense.ask > 0;
+  const title = asking ? 'What Was This For?' : expense ? 'Edit Entry' : 'New Entry';
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.backdrop}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-        <View style={[styles.sheet, { backgroundColor: t.card, paddingBottom: insets.bottom + 16 }]}>
+        <View style={[styles.sheet, { backgroundColor: t.sheet, paddingBottom: insets.bottom }]}>
+          <View style={[styles.grabber, { backgroundColor: t.border }]} />
           <View style={styles.header}>
-            <Text style={[styles.title, { color: t.text }]}>{expense ? 'Edit entry' : 'New entry'}</Text>
-            <Pressable onPress={onClose} hitSlop={12}>
-              <Text style={{ color: t.muted, fontSize: 16 }}>Cancel</Text>
-            </Pressable>
+            <View style={styles.headerSide}>
+              <TextButton title="Cancel" onPress={onClose} />
+            </View>
+            <Text style={styles.title} numberOfLines={1}>
+              {title}
+            </Text>
+            <View style={[styles.headerSide, { alignItems: 'flex-end' }]}>
+              <TextButton title="Save" onPress={save} bold />
+            </View>
           </View>
-          <ScrollView keyboardShouldPersistTaps="handled">
-            <View style={[styles.segment, { borderColor: t.border }]}>
-              {(
-                [
-                  { id: 'expense', label: '💸 Cash out', color: t.danger },
-                  { id: 'income', label: '💰 Cash in', color: t.success },
-                ] as const
-              ).map((o) => {
-                const active = o.id === type;
-                return (
-                  <Pressable
-                    key={o.id}
-                    onPress={() => switchType(o.id)}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: active }}
-                    style={[styles.segmentItem, active && { backgroundColor: o.color + '22', borderColor: o.color }]}
-                  >
-                    <Text style={{ color: active ? o.color : t.muted, fontWeight: '700' }}>{o.label}</Text>
-                  </Pressable>
-                );
-              })}
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+            <SegmentedControl options={TYPES} value={type} onChange={switchType} />
+            <View style={styles.amountRow}>
+              <Text style={[styles.currency, { color: t.muted }]}>{currency}</Text>
+              <TextInput
+                value={amount}
+                onChangeText={setAmount}
+                keyboardType="decimal-pad"
+                placeholder="0"
+                accessibilityLabel="Amount"
+                autoFocus={!expense}
+                style={[styles.amount, { color: type === 'income' ? t.success : t.text }]}
+              />
             </View>
-            <Text style={[styles.label, { color: t.muted }]}>Amount ({currency})</Text>
-            <TextInput
-              value={amount}
-              onChangeText={setAmount}
-              keyboardType="decimal-pad"
-              placeholder="0.00"
-              placeholderTextColor={t.muted}
-              autoFocus={!expense}
-              style={[styles.amountInput, { color: t.text, borderColor: t.border }]}
-            />
-            <Text style={[styles.label, { color: t.muted }]}>{type === 'income' ? 'Where from?' : 'What for?'}</Text>
-            <TextInput
-              value={note}
-              onChangeText={onNoteChange}
-              placeholder={type === 'income' ? 'e.g. Salary, payment from client' : 'e.g. Lunch at office'}
-              placeholderTextColor={t.muted}
-              style={[styles.input, { color: t.text, borderColor: t.border }]}
-            />
-            <Text style={[styles.label, { color: t.muted }]}>Category</Text>
-            <View style={styles.chips}>
-              {categoriesFor(type).map((c) => {
-                const active = c.id === category;
-                return (
-                  <Pressable
-                    key={c.id}
-                    onPress={() => {
-                      setCategory(c.id);
-                      setCategoryTouched(true);
-                    }}
-                    style={[
-                      styles.chip,
-                      { borderColor: active ? c.color : t.border, backgroundColor: active ? c.color + '22' : 'transparent' },
-                    ]}
-                  >
-                    <Text style={{ color: t.text }}>
-                      {c.emoji} {c.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-            <Text style={[styles.label, { color: t.muted }]}>Date</Text>
-            <View style={styles.chips}>
-              {quickDates.map((d) => {
-                const active = d.value === dateText;
-                return (
-                  <Pressable
-                    key={d.label}
-                    onPress={() => setDateText(d.value)}
-                    style={[styles.chip, { borderColor: active ? t.primary : t.border, backgroundColor: active ? t.primary + '22' : 'transparent' }]}
-                  >
-                    <Text style={{ color: t.text }}>{d.label}</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-            <TextInput
-              value={dateText}
-              onChangeText={setDateText}
-              placeholder="YYYY-MM-DD"
-              placeholderTextColor={t.muted}
-              style={[styles.input, { color: t.text, borderColor: t.border }]}
-            />
+
+            <Group inSheet header={type === 'income' ? 'Where from?' : 'What for?'}>
+              <TextInput
+                value={note}
+                onChangeText={onNoteChange}
+                placeholder={type === 'income' ? 'e.g. Salary, payment from client' : 'e.g. Lunch at office'}
+                accessibilityLabel={type === 'income' ? 'Where from' : 'What for'}
+                autoFocus={asking}
+                selectTextOnFocus={asking}
+                clearButtonMode="while-editing"
+                style={styles.note}
+              />
+            </Group>
+
+            <Group inSheet header="Category">
+              <View style={styles.categories}>
+                {categoriesFor(type).map((c) => {
+                  const active = c.id === category;
+                  return (
+                    <Pressable
+                      key={c.id}
+                      onPress={() => {
+                        setCategory(c.id);
+                        setCategoryTouched(true);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                      style={[styles.category, active && { backgroundColor: t.primary + '26' }]}
+                    >
+                      <IconTile name={c.icon} color={c.color} size={40} />
+                      <Text style={[styles.categoryLabel, active && { color: t.primary, fontWeight: '600' }]} numberOfLines={2}>
+                        {c.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </Group>
+
+            <Group inSheet header="Date">
+              <View style={{ padding: 10 }}>
+                <SegmentedControl options={quickDates} value={dateText} onChange={setDateText} />
+              </View>
+              <FieldRow label="Date" value={dateText} onChangeText={setDateText} placeholder="YYYY-MM-DD" keyboardType="numbers-and-punctuation" />
+            </Group>
+
             {expense?.raw ? (
-              <>
-                <Text style={[styles.label, { color: t.muted }]}>Original message</Text>
-                <Text style={{ color: t.muted, fontSize: 13 }}>{expense.raw}</Text>
-              </>
+              <Group inSheet header="Original message">
+                <Text style={[styles.raw, { color: t.muted }]}>{expense.raw}</Text>
+              </Group>
             ) : null}
-            <Pressable onPress={save} style={[styles.button, { backgroundColor: t.primary }]}>
-              <Text style={[styles.buttonText, { color: t.primaryText }]}>Save</Text>
-            </Pressable>
+
             {expense ? (
-              <Pressable onPress={remove} style={[styles.button, { backgroundColor: 'transparent' }]}>
-                <Text style={[styles.buttonText, { color: t.danger }]}>Delete</Text>
-              </Pressable>
+              <Group inSheet>
+                <Row title="Delete Entry" titleColor={t.danger} onPress={remove} />
+              </Group>
             ) : null}
           </ScrollView>
         </View>
@@ -232,16 +209,18 @@ export function ExpenseEditor({ visible, expense, currency, initialType = 'expen
 
 const styles = StyleSheet.create({
   backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: '#00000066' },
-  sheet: { borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, maxHeight: '92%' },
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
-  title: { fontSize: 20, fontWeight: '700' },
-  segment: { flexDirection: 'row', borderWidth: 1, borderRadius: 12, padding: 4, gap: 4 },
-  segmentItem: { flex: 1, alignItems: 'center', paddingVertical: 10, borderRadius: 9, borderWidth: 1, borderColor: 'transparent' },
-  label: { fontSize: 13, marginTop: 14, marginBottom: 6, fontWeight: '600' },
-  amountInput: { fontSize: 32, fontWeight: '700', borderBottomWidth: 1, paddingVertical: 6 },
-  input: { fontSize: 16, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10 },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 8 },
-  chip: { borderWidth: 1, borderRadius: 16, paddingHorizontal: 10, paddingVertical: 6 },
-  button: { marginTop: 18, borderRadius: 12, paddingVertical: 14, alignItems: 'center' },
-  buttonText: { fontSize: 16, fontWeight: '700' },
+  sheet: { borderTopLeftRadius: 14, borderTopRightRadius: 14, maxHeight: '92%', overflow: 'hidden' },
+  grabber: { alignSelf: 'center', width: 36, height: 5, borderRadius: 3, marginTop: 6 },
+  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12 },
+  headerSide: { width: 64 },
+  title: { flex: 1, textAlign: 'center', fontWeight: '600' },
+  content: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 8 },
+  amountRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', gap: 8, marginVertical: 18 },
+  currency: { fontSize: 24, fontWeight: '500' },
+  amount: { fontSize: 48, fontWeight: '700', letterSpacing: -1.2, minWidth: 60, maxWidth: '80%' },
+  note: { paddingHorizontal: 16, paddingVertical: 13 },
+  categories: { flexDirection: 'row', flexWrap: 'wrap', padding: 6 },
+  category: { width: '25%', alignItems: 'center', gap: 6, paddingVertical: 10, paddingHorizontal: 2, borderRadius: 10 },
+  categoryLabel: { fontSize: 11, lineHeight: 14, letterSpacing: 0, textAlign: 'center' },
+  raw: { fontSize: 14, lineHeight: 20, paddingHorizontal: 16, paddingVertical: 12 },
 });

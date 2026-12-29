@@ -1,25 +1,34 @@
-import { useMemo, useState } from 'react';
-import { Pressable, SectionList, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { Pressable, SectionList, StyleSheet, View } from 'react-native';
 import { ExpenseEditor } from '../components/ExpenseEditor';
 import { ExpenseRow } from '../components/ExpenseRow';
+import { Group, Icon, IconTile, NavBar, Row, Separator, Text } from '../components/ui';
 import { type EntryType, getCategory } from '../lib/categories';
-import { type Expense, listAllExpenses, listExpenses } from '../lib/db';
+import { type Expense, listAllExpenses, listExpenses, listNeedingReason } from '../lib/db';
 import { daysInMonth, formatDate, formatDay, formatMoney, monthLabel, monthRange, startOfDay } from '../lib/format';
 import { useLoad, useSettings } from '../lib/hooks';
 import { balance, cashFlow, outlook, totalsByCategory } from '../lib/ledger';
 import { useTheme } from '../theme';
 
 const DAY = 86400000;
+const MAX_ASK_ROWS = 3;
 
-export function HomeScreen() {
+type Props = {
+  /** Entry to open, from a tapped notification. */
+  toOpen: Expense | null;
+  onOpened: () => void;
+};
+
+export function HomeScreen({ toOpen, onOpened }: Props) {
   const t = useTheme();
-  const { currency, budget, trackingStart, openingBalance } = useSettings();
+  const { currency, budget, trackingStart, openingBalance, askOther } = useSettings();
   const now = new Date();
   const [ym, setYm] = useState({ y: now.getFullYear(), m: now.getMonth() });
   const [from, to] = monthRange(ym.y, ym.m);
   // listExpenses already leaves out anything before the tracking start.
   const [entries] = useLoad(() => listExpenses(from, to), [] as Expense[], [from, to]);
   const [allEntries] = useLoad(() => listAllExpenses(), [] as Expense[]);
+  const [needReason] = useLoad(() => listNeedingReason(), [] as Expense[]);
   const [editing, setEditing] = useState<Expense | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
   const [newType, setNewType] = useState<EntryType>('expense');
@@ -75,120 +84,163 @@ export function HomeScreen() {
     setEditorOpen(true);
   };
 
+  const openExisting = (e: Expense) => {
+    setEditing(e);
+    setEditorOpen(true);
+  };
+
+  useEffect(() => {
+    if (!toOpen) return;
+    openExisting(toOpen);
+    onOpened();
+  }, [toOpen, onOpened]);
+
   const breakdown = (title: string, rows: { category: string; total: number }[], total: number) =>
     rows.length === 0 ? null : (
-      <>
-        <Text style={[styles.cardTitle, { color: t.text, marginTop: 16 }]}>{title}</Text>
+      <Group header={title} separatorInset={58}>
         {rows.map((r) => {
           const c = getCategory(r.category);
+          const pct = (r.total / total) * 100;
           return (
-            <View key={r.category} style={{ marginBottom: 10 }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                <Text style={{ color: t.text }}>
-                  {c.emoji} {c.label}
-                </Text>
-                <Text style={{ color: t.text, fontWeight: '600' }}>
-                  {money(r.total)} <Text style={{ color: t.muted }}>{Math.round((r.total / total) * 100)}%</Text>
-                </Text>
-              </View>
-              <View style={[styles.track, { backgroundColor: t.border, marginTop: 4 }]}>
-                <View style={[styles.fill, { width: `${(r.total / total) * 100}%`, backgroundColor: c.color }]} />
+            <View key={r.category} style={styles.breakdownRow}>
+              <IconTile name={c.icon} color={c.color} />
+              <View style={{ flex: 1, gap: 6 }}>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.breakdownText}>{c.label}</Text>
+                  <Text style={[styles.breakdownText, styles.number]}>
+                    {money(r.total)} <Text style={[styles.breakdownText, { color: t.muted }]}>{Math.round(pct)}%</Text>
+                  </Text>
+                </View>
+                <View style={[styles.track, { backgroundColor: t.fill }]}>
+                  <View style={[styles.fill, { width: `${pct}%`, backgroundColor: c.color }]} />
+                </View>
               </View>
             </View>
           );
         })}
-      </>
+      </Group>
     );
+
+  const flowTile = (type: EntryType, label: string, amount: number, count: number) => {
+    const color = type === 'income' ? t.success : t.danger;
+    return (
+      <Pressable
+        onPress={() => openNew(type)}
+        accessibilityRole="button"
+        accessibilityLabel={`${label} ${money(amount)}. Add ${label.toLowerCase()}`}
+        style={({ pressed }) => [styles.tile, { opacity: pressed ? 0.5 : 1 }]}
+      >
+        <Icon name={type === 'income' ? 'arrow-down-circle' : 'arrow-up-circle'} size={30} color={color} />
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.small, { color: t.muted }]}>
+            {label} · {count}
+          </Text>
+          <Text style={styles.tileValue} numberOfLines={1} adjustsFontSizeToFit>
+            {money(amount)}
+          </Text>
+        </View>
+      </Pressable>
+    );
+  };
 
   const header = (
     <View>
       <View style={styles.monthRow}>
-        <Pressable onPress={() => shiftMonth(-1)} hitSlop={12} disabled={isFirstMonth}>
-          <Text style={[styles.arrow, { color: isFirstMonth ? t.border : t.primary }]}>‹</Text>
+        <Pressable onPress={() => shiftMonth(-1)} hitSlop={12} disabled={isFirstMonth} accessibilityRole="button" accessibilityLabel="Previous month">
+          <Icon name="chevron-back" size={24} color={isFirstMonth ? t.border : t.primary} />
         </Pressable>
-        <Text style={[styles.month, { color: t.text }]}>{monthLabel(ym.y, ym.m)}</Text>
-        <Pressable onPress={() => shiftMonth(1)} hitSlop={12} disabled={isCurrentMonth}>
-          <Text style={[styles.arrow, { color: isCurrentMonth ? t.border : t.primary }]}>›</Text>
+        <Text style={{ fontWeight: '600' }}>{monthLabel(ym.y, ym.m)}</Text>
+        <Pressable onPress={() => shiftMonth(1)} hitSlop={12} disabled={isCurrentMonth} accessibilityRole="button" accessibilityLabel="Next month">
+          <Icon name="chevron-forward" size={24} color={isCurrentMonth ? t.border : t.primary} />
         </Pressable>
       </View>
 
-      <View style={[styles.card, { backgroundColor: t.primary }]}>
-        <Text style={{ color: t.primaryText, opacity: 0.85 }}>Net this month (in − out)</Text>
-        <Text style={[styles.total, { color: t.primaryText }]}>{signedMoney(flow.net)}</Text>
-        <Text style={{ color: t.primaryText, opacity: 0.95 }}>{outlook(flow, money)}</Text>
-        <View style={styles.tiles}>
-          <Pressable style={[styles.tile, { backgroundColor: '#FFFFFF22' }]} onPress={() => openNew('income')}>
-            <Text style={{ color: t.primaryText, opacity: 0.85, fontSize: 12 }}>💰 Cash in · {flow.countIn}</Text>
-            <Text style={[styles.tileValue, { color: t.primaryText }]}>{money(flow.cashIn)}</Text>
-          </Pressable>
-          <Pressable style={[styles.tile, { backgroundColor: '#FFFFFF22' }]} onPress={() => openNew('expense')}>
-            <Text style={{ color: t.primaryText, opacity: 0.85, fontSize: 12 }}>💸 Cash out · {flow.countOut}</Text>
-            <Text style={[styles.tileValue, { color: t.primaryText }]}>{money(flow.cashOut)}</Text>
-          </Pressable>
-        </View>
+      <View style={[styles.card, { backgroundColor: t.card }]}>
+        <Text style={[styles.small, { color: t.muted }]}>Net this month</Text>
+        <Text style={styles.total} numberOfLines={1} adjustsFontSizeToFit>
+          {signedMoney(flow.net)}
+        </Text>
+        <Text style={{ color: t.muted, fontSize: 15, lineHeight: 20 }}>{outlook(flow, money)}</Text>
         {budget > 0 ? (
-          <View style={{ marginTop: 12 }}>
-            <View style={[styles.track, { backgroundColor: '#FFFFFF33' }]}>
-              <View
-                style={[
-                  styles.fill,
-                  { width: `${Math.min(100, budgetPct * 100)}%`, backgroundColor: budgetPct > 1 ? '#FCA5A5' : '#FFFFFF' },
-                ]}
-              />
+          <View style={{ marginTop: 14, gap: 6 }}>
+            <View style={[styles.track, { backgroundColor: t.fill }]}>
+              <View style={[styles.fill, { width: `${Math.min(100, budgetPct * 100)}%`, backgroundColor: budgetPct > 1 ? t.danger : t.primary }]} />
             </View>
-            <Text style={{ color: t.primaryText, opacity: 0.85, marginTop: 4, fontSize: 12 }}>
+            <Text style={[styles.small, { color: t.muted }]}>
               {budgetPct > 1
                 ? `Cash out is ${money(flow.cashOut - budget)} over your ${money(budget)} budget`
                 : `${money(budget - flow.cashOut)} of your ${money(budget)} budget still free`}
             </Text>
           </View>
         ) : null}
+        <View style={{ marginTop: 14 }}>
+          <Separator inset={0} />
+        </View>
+        <View style={styles.tiles}>
+          {flowTile('income', 'Cash in', flow.cashIn, flow.countIn)}
+          {flowTile('expense', 'Cash out', flow.cashOut, flow.countOut)}
+        </View>
       </View>
 
-      <View style={[styles.card, styles.rowBetween, { backgroundColor: t.card }]}>
-        <View style={{ flex: 1 }}>
-          <Text style={{ color: t.muted, fontSize: 12 }}>Balance now</Text>
-          <Text style={{ color: currentBalance >= 0 ? t.success : t.danger, fontSize: 24, fontWeight: '800' }}>
-            {currentBalance < 0 ? '−' : ''}
-            {money(Math.abs(currentBalance))}
-          </Text>
-          <Text style={{ color: t.muted, fontSize: 11 }}>since {trackingStart ? formatDate(trackingStart) : '…'}</Text>
-        </View>
-        <View style={{ alignItems: 'flex-end' }}>
-          <Text style={{ color: t.muted, fontWeight: '600' }}>Started with {money(openingBalance)}</Text>
-          <Text style={{ color: t.success, fontWeight: '600' }}>In {money(overall.cashIn)}</Text>
-          <Text style={{ color: t.text, fontWeight: '600' }}>Out {money(overall.cashOut)}</Text>
-        </View>
-      </View>
+      {askOther && needReason.length > 0 ? (
+        <Group
+          header="What were these for?"
+          footer={needReason.length > MAX_ASK_ROWS ? `${needReason.length - MAX_ASK_ROWS} more after these.` : undefined}
+          separatorInset={58}
+        >
+          {needReason.slice(0, MAX_ASK_ROWS).map((e) => (
+            <Row
+              key={e.id}
+              icon={<IconTile name="help" color="#FF9500" />}
+              title={e.note}
+              subtitle={formatDay(e.date)}
+              value={money(e.amount)}
+              chevron
+              onPress={() => openExisting(e)}
+            />
+          ))}
+        </Group>
+      ) : null}
+
+      <Group header="Balance" footer={trackingStart ? `Since ${formatDate(trackingStart)}` : undefined}>
+        <Row
+          title="Balance now"
+          value={`${currentBalance < 0 ? '−' : ''}${money(Math.abs(currentBalance))}`}
+          valueColor={currentBalance >= 0 ? t.success : t.danger}
+        />
+        <Row title="Started with" value={money(openingBalance)} />
+        <Row title="Total in" value={money(overall.cashIn)} />
+        <Row title="Total out" value={money(overall.cashOut)} />
+      </Group>
 
       {hasData ? (
-        <View style={[styles.card, { backgroundColor: t.card }]}>
-          <View style={styles.rowBetween}>
-            <Text style={[styles.cardTitle, { color: t.text }]}>Daily cash out</Text>
-            <Text style={{ color: t.muted, fontSize: 12, marginBottom: 10 }}>
-              {isCurrentMonth ? `Today ${money(stats.todayFlow.cashOut)} · ` : ''}avg {money(Math.round(stats.avgOut))}/day
-            </Text>
-          </View>
-          <View style={styles.bars}>
-            {stats.dailyOut.map((v, i) => (
-              <View key={i} style={styles.barSlot}>
-                <View style={[styles.bar, { height: `${(v / maxDaily) * 100}%`, backgroundColor: v > 0 ? t.primary : t.border }]} />
+        <>
+          <Group header="Daily cash out">
+            <View style={{ padding: 16 }}>
+              <View style={styles.bars}>
+                {stats.dailyOut.map((v, i) => (
+                  <View key={i} style={styles.barSlot}>
+                    <View style={[styles.bar, { height: `${(v / maxDaily) * 100}%`, backgroundColor: v > 0 ? t.primary : t.fill }]} />
+                  </View>
+                ))}
               </View>
-            ))}
-          </View>
-          <View style={styles.rowBetween}>
-            <Text style={{ color: t.muted, fontSize: 11 }}>1</Text>
-            <Text style={{ color: t.muted, fontSize: 11 }}>{stats.dailyOut.length}</Text>
-          </View>
+              <View style={[styles.rowBetween, { marginTop: 6 }]}>
+                <Text style={[styles.small, { color: t.muted }]}>1</Text>
+                <Text style={[styles.small, { color: t.muted }]}>{stats.dailyOut.length}</Text>
+              </View>
+            </View>
+            {isCurrentMonth ? <Row title="Today" value={money(stats.todayFlow.cashOut)} /> : null}
+            <Row title="Daily average" value={money(Math.round(stats.avgOut))} />
+          </Group>
           {breakdown('Where cash went', stats.outByCat, flow.cashOut)}
           {breakdown('Where cash came from', stats.inByCat, flow.cashIn)}
-        </View>
+        </>
       ) : (
-        <View style={[styles.card, { backgroundColor: t.card, alignItems: 'center' }]}>
-          <Text style={{ fontSize: 40 }}>🌱</Text>
-          <Text style={{ color: t.text, fontWeight: '600', marginTop: 8 }}>A fresh start</Text>
-          <Text style={{ color: t.muted, textAlign: 'center', marginTop: 4 }}>
-            Tap + to add cash in or cash out, type “+50000 salary” or “lunch 1200” in Chat, or import your bank SMS.
+        <View style={[styles.card, { backgroundColor: t.card, alignItems: 'center', paddingVertical: 28 }]}>
+          <Icon name="wallet-outline" size={44} color={t.muted} />
+          <Text style={{ fontSize: 20, fontWeight: '600', marginTop: 10 }}>No entries yet</Text>
+          <Text style={{ color: t.muted, fontSize: 15, lineHeight: 20, textAlign: 'center', marginTop: 4 }}>
+            Tap + to add cash in or cash out, type “lunch 1200” in Chat, or import your bank SMS.
           </Text>
         </View>
       )}
@@ -197,34 +249,42 @@ export function HomeScreen() {
 
   return (
     <View style={{ flex: 1 }}>
+      <NavBar
+        title="Expenses"
+        right={
+          <Pressable
+            onPress={() => openNew('expense')}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Add entry"
+            style={({ pressed }) => ({ opacity: pressed ? 0.4 : 1 })}
+          >
+            <Icon name="add-circle" size={34} color={t.primary} />
+          </Pressable>
+        }
+      />
       <SectionList
         sections={stats.sections}
         keyExtractor={(e) => String(e.id)}
         ListHeaderComponent={header}
-        contentContainerStyle={{ padding: 16, paddingBottom: 100 }}
+        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}
         stickySectionHeadersEnabled={false}
         renderSectionHeader={({ section }) => (
           <View style={styles.sectionHeader}>
-            <Text style={{ color: t.muted, fontWeight: '700' }}>{section.title}</Text>
-            <Text style={{ color: section.net >= 0 ? t.success : t.muted }}>{signedMoney(section.net)}</Text>
+            <Text style={[styles.small, { color: t.muted }]}>{section.title.toUpperCase()}</Text>
+            <Text style={[styles.small, styles.number, { color: section.net >= 0 ? t.success : t.muted }]}>{signedMoney(section.net)}</Text>
           </View>
         )}
-        renderItem={({ item }) => (
-          <View style={{ backgroundColor: t.card, paddingHorizontal: 12, borderRadius: 12, marginBottom: 6 }}>
-            <ExpenseRow
-              expense={item}
-              currency={currency}
-              onPress={() => {
-                setEditing(item);
-                setEditorOpen(true);
-              }}
-            />
-          </View>
+        renderItem={({ item, index, section }) => (
+          <ExpenseRow
+            expense={item}
+            currency={currency}
+            first={index === 0}
+            last={index === section.data.length - 1}
+            onPress={() => openExisting(item)}
+          />
         )}
       />
-      <Pressable onPress={() => openNew('expense')} style={[styles.fab, { backgroundColor: t.primary }]} accessibilityLabel="Add entry">
-        <Text style={{ color: t.primaryText, fontSize: 30, lineHeight: 32 }}>+</Text>
-      </Pressable>
       <ExpenseEditor
         visible={editorOpen}
         expense={editing}
@@ -237,35 +297,21 @@ export function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
-  monthRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
+  monthRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8, marginBottom: 8 },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  arrow: { fontSize: 32, paddingHorizontal: 8 },
-  month: { fontSize: 18, fontWeight: '700' },
-  card: { borderRadius: 16, padding: 16, marginBottom: 16 },
-  cardTitle: { fontSize: 15, fontWeight: '700', marginBottom: 10 },
-  total: { fontSize: 34, fontWeight: '800', marginVertical: 6 },
-  tiles: { flexDirection: 'row', gap: 10, marginTop: 14 },
-  tile: { flex: 1, borderRadius: 12, padding: 10 },
-  tileValue: { fontSize: 17, fontWeight: '800', marginTop: 2 },
-  track: { height: 8, borderRadius: 4, overflow: 'hidden' },
-  fill: { height: 8, borderRadius: 4 },
-  bars: { flexDirection: 'row', height: 80, alignItems: 'flex-end', gap: 2 },
+  card: { borderRadius: 12, padding: 16, marginBottom: 24 },
+  small: { fontSize: 13, letterSpacing: -0.1 },
+  number: { fontVariant: ['tabular-nums'] },
+  total: { fontSize: 36, lineHeight: 44, fontWeight: '700', letterSpacing: -0.9 },
+  tiles: { flexDirection: 'row', gap: 12, paddingTop: 14 },
+  tile: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  tileValue: { fontSize: 17, fontWeight: '600' },
+  track: { height: 6, borderRadius: 3, overflow: 'hidden' },
+  fill: { height: 6, borderRadius: 3 },
+  breakdownRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 11 },
+  breakdownText: { fontSize: 15 },
+  bars: { flexDirection: 'row', height: 90, alignItems: 'flex-end', gap: 3 },
   barSlot: { flex: 1, height: '100%', justifyContent: 'flex-end' },
-  bar: { borderRadius: 2, minHeight: 2 },
-  sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 8, marginBottom: 6 },
-  fab: {
-    position: 'absolute',
-    right: 20,
-    bottom: 20,
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    alignItems: 'center',
-    justifyContent: 'center',
-    elevation: 6,
-    shadowColor: '#000',
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 3 },
-  },
+  bar: { borderRadius: 2, minHeight: 3 },
+  sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 16, marginBottom: 7, marginHorizontal: 16 },
 });

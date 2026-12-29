@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Icon, NavBar, Text, TextInput } from '../components/ui';
 import { HELP_TEXT, handleChatMessage } from '../lib/chatBot';
 import { addChatMessage, type ChatMessage, type ExpenseSource, listChatMessages } from '../lib/db';
 import { formatTime } from '../lib/format';
@@ -53,12 +54,13 @@ export function ChatScreen({ incoming, onIncomingHandled }: Props) {
   }, [incoming, currency]);
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={90}>
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={50}>
+      <NavBar title="Chat" />
       <FlatList
         ref={listRef}
         data={messages}
         keyExtractor={(m) => String(m.id)}
-        contentContainerStyle={{ padding: 12, gap: 8 }}
+        contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 8, gap: 8 }}
         onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: true })}
         renderItem={({ item }) => {
           const me = item.role === 'me';
@@ -67,12 +69,12 @@ export function ChatScreen({ incoming, onIncomingHandled }: Props) {
               style={[
                 styles.bubble,
                 me
-                  ? { alignSelf: 'flex-end', backgroundColor: t.bubbleMe, borderBottomRightRadius: 4 }
-                  : { alignSelf: 'flex-start', backgroundColor: t.bubbleBot, borderBottomLeftRadius: 4, borderColor: t.border, borderWidth: StyleSheet.hairlineWidth },
+                  ? { alignSelf: 'flex-end', backgroundColor: t.bubbleMe, borderBottomRightRadius: 5 }
+                  : { alignSelf: 'flex-start', backgroundColor: t.bubbleBot, borderBottomLeftRadius: 5 },
               ]}
             >
-              <Text style={{ color: me ? t.bubbleMeText : t.text, fontSize: 15, lineHeight: 21 }}>{item.text}</Text>
-              <Text style={{ color: me ? t.bubbleMeText : t.muted, opacity: 0.7, fontSize: 10, alignSelf: 'flex-end', marginTop: 2 }}>
+              <Text style={{ color: me ? t.bubbleMeText : t.text, fontSize: 16, lineHeight: 21 }}>{item.text}</Text>
+              <Text style={{ color: me ? t.bubbleMeText : t.muted, opacity: 0.8, fontSize: 11, letterSpacing: 0, alignSelf: 'flex-end', marginTop: 2 }}>
                 {formatTime(item.createdAt)}
               </Text>
             </View>
@@ -81,25 +83,32 @@ export function ChatScreen({ incoming, onIncomingHandled }: Props) {
       />
       <View style={styles.suggestions}>
         {SUGGESTIONS.map((s) => (
-          <Pressable key={s} onPress={() => send(s)} style={[styles.suggestion, { borderColor: t.border, backgroundColor: t.card }]}>
-            <Text style={{ color: t.primary, fontWeight: '600' }}>{s}</Text>
+          <Pressable key={s} onPress={() => send(s)} accessibilityRole="button" style={({ pressed }) => [styles.suggestion, { backgroundColor: t.fill, opacity: pressed ? 0.5 : 1 }]}>
+            <Text style={{ color: t.primary, fontSize: 15 }}>{s[0].toUpperCase() + s.slice(1)}</Text>
           </Pressable>
         ))}
       </View>
-      <View style={[styles.inputRow, { borderTopColor: t.border, backgroundColor: t.card }]}>
+      <View style={[styles.inputRow, { borderColor: t.border }]}>
         <TextInput
           value={text}
           onChangeText={setText}
           placeholder="e.g. lunch 1200"
-          placeholderTextColor={t.muted}
           multiline
-          style={[styles.input, { color: t.text, backgroundColor: t.bg }]}
+          accessibilityLabel="Message"
+          style={styles.input}
           onSubmitEditing={() => send(text)}
           submitBehavior="submit"
           returnKeyType="send"
         />
-        <Pressable onPress={() => send(text)} disabled={busy || !text.trim()} style={[styles.send, { backgroundColor: text.trim() ? t.primary : t.border }]}>
-          <Text style={{ color: t.primaryText, fontSize: 18, fontWeight: '700' }}>➤</Text>
+        <Pressable
+          onPress={() => send(text)}
+          disabled={busy || !text.trim()}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Send"
+          style={[styles.send, { backgroundColor: text.trim() ? t.primary : t.border }]}
+        >
+          <Icon name="arrow-up" size={20} color={t.primaryText} />
         </Pressable>
       </View>
     </KeyboardAvoidingView>
@@ -107,10 +116,10 @@ export function ChatScreen({ incoming, onIncomingHandled }: Props) {
 }
 
 const styles = StyleSheet.create({
-  bubble: { maxWidth: '85%', borderRadius: 16, paddingHorizontal: 12, paddingVertical: 8 },
-  suggestions: { flexDirection: 'row', gap: 8, paddingHorizontal: 12, paddingBottom: 8, flexWrap: 'wrap' },
-  suggestion: { borderWidth: 1, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 5 },
-  inputRow: { flexDirection: 'row', alignItems: 'flex-end', padding: 8, gap: 8, borderTopWidth: StyleSheet.hairlineWidth },
-  input: { flex: 1, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 10, fontSize: 16, maxHeight: 120 },
-  send: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  bubble: { maxWidth: '82%', borderRadius: 18, paddingHorizontal: 13, paddingVertical: 8 },
+  suggestions: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingVertical: 8, flexWrap: 'wrap' },
+  suggestion: { borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6 },
+  inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 6, marginHorizontal: 16, marginBottom: 8, paddingLeft: 14, paddingRight: 4, borderWidth: 1, borderRadius: 20 },
+  input: { flex: 1, paddingVertical: 8, maxHeight: 120 },
+  send: { width: 30, height: 30, borderRadius: 15, marginBottom: 4, alignItems: 'center', justifyContent: 'center' },
 });

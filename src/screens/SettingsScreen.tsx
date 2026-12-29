@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Linking, ScrollView, View } from 'react-native';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
+import { FieldRow, Group, IconTile, NavBar, Row, Switch, TextButton } from '../components/ui';
+import { areNotificationsSupported, askForReasons, requestNotificationPermission } from '../lib/askReason';
 import { getCategory } from '../lib/categories';
 import { deleteAllExpenses, listAllExpenses, setTrackingStart } from '../lib/db';
 import { formatDate, formatTime, fromIsoDate, startOfDay, toIsoDate } from '../lib/format';
@@ -47,6 +49,16 @@ export function SettingsScreen() {
     Alert.alert('Saved');
   };
 
+  const toggleAsk = async (on: boolean) => {
+    await settings.update('askOther', on ? '1' : '0');
+    if (!on || !areNotificationsSupported) return;
+    if (await requestNotificationPermission()) return askForReasons();
+    Alert.alert('Notifications are off', 'Allow notifications for Expense Tracker in your phone settings to be asked. Until then, they are listed on the Home screen.', [
+      { text: 'Not Now', style: 'cancel' },
+      { text: 'Open Settings', onPress: () => Linking.openSettings() },
+    ]);
+  };
+
   const exportCsv = async () => {
     const all = await listAllExpenses();
     if (all.length === 0) return Alert.alert('Nothing to export yet');
@@ -73,86 +85,44 @@ export function SettingsScreen() {
     ]);
 
   return (
-    <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }} keyboardShouldPersistTaps="handled">
-      <View style={[styles.card, { backgroundColor: t.card }]}>
-        <Text style={[styles.title, { color: t.text }]}>Preferences</Text>
-        <Text style={[styles.label, { color: t.muted }]}>Currency</Text>
-        <TextInput
-          value={currency}
-          onChangeText={setCurrency}
-          autoCapitalize="none"
-          placeholder="Rs"
-          placeholderTextColor={t.muted}
-          style={[styles.input, { color: t.text, borderColor: t.border }]}
-        />
-        <Text style={[styles.label, { color: t.muted }]}>Track from (YYYY-MM-DD)</Text>
-        <TextInput
-          value={startText}
-          onChangeText={setStartText}
-          placeholder="2026-11-10"
-          placeholderTextColor={t.muted}
-          keyboardType="numbers-and-punctuation"
-          style={[styles.input, { color: t.text, borderColor: t.border }]}
-        />
-        <Text style={{ color: t.muted, fontSize: 12, marginTop: 4 }}>
-          Nothing before {settings.trackingStart ? formatDate(settings.trackingStart) : 'this date'} is counted, listed or
-          imported from SMS. Older entries are hidden, not deleted.
-        </Text>
-        <Text style={[styles.label, { color: t.muted }]}>Starting balance</Text>
-        <TextInput
-          value={opening}
-          onChangeText={setOpening}
-          keyboardType="numbers-and-punctuation"
-          placeholder="e.g. 1000"
-          placeholderTextColor={t.muted}
-          style={[styles.input, { color: t.text, borderColor: t.border }]}
-        />
-        <Text style={{ color: t.muted, fontSize: 12, marginTop: 4 }}>
-          Money already in your account on the start date. Balance = starting balance + cash in − cash out.
-        </Text>
-        <Text style={[styles.label, { color: t.muted }]}>Monthly cash-out budget (optional)</Text>
-        <TextInput
-          value={budget}
-          onChangeText={setBudget}
-          keyboardType="decimal-pad"
-          placeholder="e.g. 100000"
-          placeholderTextColor={t.muted}
-          style={[styles.input, { color: t.text, borderColor: t.border }]}
-        />
-        <Pressable onPress={save} style={[styles.button, { backgroundColor: t.primary }]}>
-          <Text style={{ color: t.primaryText, fontWeight: '700' }}>Save</Text>
-        </Pressable>
-      </View>
+    <View style={{ flex: 1 }}>
+      <NavBar title="Settings" right={<TextButton title="Save" onPress={save} bold />} />
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 12 }} keyboardShouldPersistTaps="handled">
+        <Group header="Money" footer="Balance = starting balance + cash in − cash out. Leave the budget empty for none.">
+          <FieldRow label="Currency" value={currency} onChangeText={setCurrency} autoCapitalize="none" placeholder="Rs" />
+          <FieldRow label="Starting balance" value={opening} onChangeText={setOpening} keyboardType="numbers-and-punctuation" placeholder="0" />
+          <FieldRow label="Monthly budget" value={budget} onChangeText={setBudget} keyboardType="decimal-pad" placeholder="None" />
+        </Group>
 
-      <View style={[styles.card, { backgroundColor: t.card }]}>
-        <Text style={[styles.title, { color: t.text }]}>Your data</Text>
-        <Text style={{ color: t.muted, marginBottom: 8 }}>
-          Everything is stored only on this phone. Export a CSV backup now and then (you can open it in Excel or Google Sheets).
-        </Text>
-        <Pressable onPress={exportCsv} style={[styles.button, { backgroundColor: t.primary }]}>
-          <Text style={{ color: t.primaryText, fontWeight: '700' }}>Export CSV</Text>
-        </Pressable>
-        <Pressable onPress={wipe} style={[styles.button, { borderWidth: 1, borderColor: t.danger }]}>
-          <Text style={{ color: t.danger, fontWeight: '700' }}>Delete all data</Text>
-        </Pressable>
-      </View>
+        <Group
+          header="Tracking"
+          footer={`Nothing before ${settings.trackingStart ? formatDate(settings.trackingStart) : 'this date'} is counted, listed or imported from SMS. Older entries are hidden, not deleted.`}
+        >
+          <FieldRow label="Track from" value={startText} onChangeText={setStartText} keyboardType="numbers-and-punctuation" placeholder="YYYY-MM-DD" />
+        </Group>
 
-      <View style={[styles.card, { backgroundColor: t.card }]}>
-        <Text style={[styles.title, { color: t.text }]}>Tracking from messages</Text>
-        <Text style={{ color: t.muted, lineHeight: 20 }}>
-          • Chat tab: type “lunch 1200” for cash out or “+50000 salary” for cash in.{'\n'}
-          • Share: in WhatsApp, Messages or any app, long-press a message → Share → Expense Tracker.{'\n'}
-          • SMS tab (Android): import bank debit and credit alerts, or turn on auto-import.
-        </Text>
-      </View>
-    </ScrollView>
+        <Group
+          header="Notifications"
+          footer="When a cash-out lands in Other and you haven't said what it was, you get a notification. Reply to it and the entry is named and sorted for you."
+        >
+          <Row
+            icon={<IconTile name="notifications" color="#FF3B30" />}
+            title="Ask what it was for"
+            accessory={<Switch label="Ask what it was for" value={settings.askOther} onValueChange={toggleAsk} />}
+          />
+        </Group>
+
+        <Group header="Your data" footer="Everything is stored only on this phone. Export a backup now and then; it opens in Excel or Google Sheets." separatorInset={58}>
+          <Row icon={<IconTile name="share-outline" color={t.primary} />} title="Export CSV" chevron onPress={exportCsv} />
+          <Row icon={<IconTile name="trash" color="#FF3B30" />} title="Delete All Data" titleColor={t.danger} onPress={wipe} />
+        </Group>
+
+        <Group header="Ways to add entries" separatorInset={58}>
+          <Row icon={<IconTile name="chatbubble" color="#34C759" />} title="Chat" subtitle="Type “lunch 1200” for cash out or “+50000 salary” for cash in." />
+          <Row icon={<IconTile name="arrow-redo" color="#5856D6" />} title="Share" subtitle="In WhatsApp or Messages, long-press a message, then Share → Expense Tracker." />
+          <Row icon={<IconTile name="mail" color="#007AFF" />} title="Bank SMS" subtitle="On Android, import bank alerts or turn on auto-import." />
+        </Group>
+      </ScrollView>
+    </View>
   );
 }
-
-const styles = StyleSheet.create({
-  card: { borderRadius: 16, padding: 16 },
-  title: { fontSize: 16, fontWeight: '700', marginBottom: 4 },
-  label: { fontSize: 13, marginTop: 12, marginBottom: 6, fontWeight: '600' },
-  input: { fontSize: 16, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10 },
-  button: { marginTop: 12, borderRadius: 12, paddingVertical: 12, alignItems: 'center' },
-});

@@ -5,8 +5,12 @@
 import * as SQLite from 'expo-sqlite';
 import type { CategoryId, EntryType } from './categories';
 import { clampFrom, DEFAULT_TRACKING_START } from './ledger';
+import { GENERIC_NOTES, needsReason } from './reasons';
 
 export type ExpenseSource = 'manual' | 'chat' | 'sms' | 'share';
+
+/** Whether to ask what a cash-out was for: 0 = no (or answered), 1 = still to ask, 2 = notification sent. */
+export type AskState = 0 | 1 | 2;
 
 /** One ledger entry: cash out (`expense`) or cash in (`income`). */
 export type Expense = {
@@ -21,9 +25,10 @@ export type Expense = {
   raw: string | null;
   smsId: string | null;
   createdAt: number;
+  ask: AskState;
 };
 
-export type NewExpense = Omit<Expense, 'id' | 'createdAt' | 'merchant' | 'raw' | 'smsId'> &
+export type NewExpense = Omit<Expense, 'id' | 'createdAt' | 'ask' | 'merchant' | 'raw' | 'smsId'> &
   Partial<Pick<Expense, 'merchant' | 'raw' | 'smsId'>>;
 
 type Row = {
@@ -38,6 +43,7 @@ type Row = {
   raw: string | null;
   sms_id: string | null;
   created_at: number;
+  ask: number;
 };
 
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
@@ -103,6 +109,20 @@ async function migrate(db: SQLite.SQLiteDatabase): Promise<void> {
     }
     await db.execAsync('PRAGMA user_version = 1;');
   }
+  if (version < 2) {
+    // v2: ask what cash-outs in "Other" were for, including ones already on the phone.
+    const cols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(expenses)');
+    if (!cols.some((c) => c.name === 'ask')) {
+      await db.execAsync('ALTER TABLE expenses ADD COLUMN ask INTEGER NOT NULL DEFAULT 0;');
+    }
+    // Same rule as needsReason().
+    await db.runAsync(
+      `UPDATE expenses SET ask = 1 WHERE type = 'expense' AND category = 'other'
+       AND (source = 'sms' OR merchant IS NOT NULL OR note IN (${GENERIC_NOTES.map(() => '?').join(', ')}))`,
+      ...GENERIC_NOTES,
+    );
+    await db.execAsync('PRAGMA user_version = 2;');
+  }
 }
 
 // ---- Tracking start: nothing before this date is counted or listed ----
@@ -135,27 +155,30 @@ function fromRow(r: Row): Expense {
     raw: r.raw,
     smsId: r.sms_id,
     createdAt: r.created_at,
+    ask: r.ask === 1 || r.ask === 2 ? r.ask : 0,
   };
 }
 
 export async function addExpense(e: NewExpense): Promise<number> {
   const db = await getDb();
   const res = await db.runAsync(
-    `INSERT OR IGNORE INTO expenses (type, amount, category, note, merchant, date, source, raw, sms_id, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT OR IGNORE INTO expenses (type, amount, category, note, merchant, date, source, raw, sms_id, created_at, ask)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     e.type, e.amount, e.category, e.note, e.merchant ?? null, e.date, e.source, e.raw ?? null, e.smsId ?? null, Date.now(),
+    needsReason(e) ? 1 : 0,
   );
   emitChange();
   return res.lastInsertRowId;
 }
 
+/** Saves an edit. Editing an entry also answers "what was this for?", so it is not asked again. */
 export async function updateExpense(id: number, e: Partial<NewExpense>): Promise<void> {
   const db = await getDb();
   const current = await db.getFirstAsync<Row>('SELECT * FROM expenses WHERE id = ?', id);
   if (!current) return;
   const merged = { ...fromRow(current), ...e };
   await db.runAsync(
-    'UPDATE expenses SET type = ?, amount = ?, category = ?, note = ?, merchant = ?, date = ? WHERE id = ?',
+    'UPDATE expenses SET type = ?, amount = ?, category = ?, note = ?, merchant = ?, date = ?, ask = 0 WHERE id = ?',
     merged.type, merged.amount, merged.category, merged.note, merged.merchant, merged.date, id,
   );
   emitChange();
@@ -180,6 +203,29 @@ export async function listExpenses(from: number, to: number): Promise<Expense[]>
 /** Every entry since the tracking start, newest first. */
 export async function listAllExpenses(): Promise<Expense[]> {
   return listExpenses(0, Number.MAX_SAFE_INTEGER);
+}
+
+export async function getExpense(id: number): Promise<Expense | null> {
+  const db = await getDb();
+  const row = await db.getFirstAsync<Row>('SELECT * FROM expenses WHERE id = ?', id);
+  return row ? fromRow(row) : null;
+}
+
+/** Cash-outs in "Other" that still need a reason, newest first. */
+export async function listNeedingReason(): Promise<Expense[]> {
+  const db = await getDb();
+  const rows = await db.getAllAsync<Row>(
+    'SELECT * FROM expenses WHERE ask > 0 AND date >= ? ORDER BY date DESC, id DESC',
+    await getTrackingStart(),
+  );
+  return rows.map(fromRow);
+}
+
+export async function setAskState(ids: number[], ask: AskState): Promise<void> {
+  if (ids.length === 0) return;
+  const db = await getDb();
+  await db.runAsync(`UPDATE expenses SET ask = ? WHERE id IN (${ids.map(() => '?').join(', ')})`, ask, ...ids);
+  emitChange();
 }
 
 export async function deleteAllExpenses(): Promise<void> {

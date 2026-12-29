@@ -32,9 +32,9 @@ export function defaultCurrency(): string {
   return 'Rs';
 }
 
-export type Settings = { currency: string; budget: number; smsAutoImport: boolean; trackingStart: number; openingBalance: number };
+export type Settings = { currency: string; budget: number; smsAutoImport: boolean; trackingStart: number; openingBalance: number; askOther: boolean };
 
-export function useSettings(): Settings & { update: (k: 'currency' | 'budget' | 'smsAutoImport' | 'currencyUserSet' | 'openingBalance', v: string) => Promise<void> } {
+export function useSettings(): Settings & { update: (k: 'currency' | 'budget' | 'smsAutoImport' | 'currencyUserSet' | 'openingBalance' | 'askOther', v: string) => Promise<void> } {
   const [s] = useLoad<Settings>(
     async () => ({
       currency: (await getSetting('currency')) ?? defaultCurrency(),
@@ -42,8 +42,9 @@ export function useSettings(): Settings & { update: (k: 'currency' | 'budget' | 
       smsAutoImport: (await getSetting('smsAutoImport')) === '1',
       trackingStart: await getTrackingStart(),
       openingBalance: await getOpeningBalance(),
+      askOther: (await getSetting('askOther')) !== '0',
     }),
-    { currency: '', budget: 0, smsAutoImport: false, trackingStart: 0, openingBalance: 0 },
+    { currency: '', budget: 0, smsAutoImport: false, trackingStart: 0, openingBalance: 0, askOther: true },
   );
   return { ...s, update: (k, v) => setSetting(k, v) };
 }

@@ -1,35 +1,50 @@
 import { useColorScheme } from 'react-native';
 
+// iOS system colours (UIColor names in the comments).
 const light = {
-  bg: '#F4F6FB',
-  card: '#FFFFFF',
-  text: '#0F172A',
-  muted: '#64748B',
-  border: '#E2E8F0',
-  primary: '#4F46E5',
+  bg: '#F2F2F7', // systemGroupedBackground
+  card: '#FFFFFF', // secondarySystemGroupedBackground
+  sheet: '#F2F2F7',
+  sheetCard: '#FFFFFF',
+  bar: '#F9F9F9',
+  text: '#000000', // label
+  muted: '#6C6C70', // secondaryLabel (accessible)
+  placeholder: '#A1A1A6',
+  border: '#C6C6C8', // separator
+  fill: '#E4E4E9', // tertiarySystemFill
+  segment: '#FFFFFF',
+  primary: '#007AFF', // systemBlue
   primaryText: '#FFFFFF',
-  danger: '#DC2626',
-  success: '#16A34A',
-  bubbleMe: '#4F46E5',
+  danger: '#E0281E', // systemRed, darkened for text
+  success: '#248A3D', // systemGreen (accessible)
+  switchOn: '#34C759',
+  bubbleMe: '#007AFF',
   bubbleMeText: '#FFFFFF',
-  bubbleBot: '#FFFFFF',
-  input: '#FFFFFF',
+  bubbleBot: '#E9E9EB',
+  chatBg: '#FFFFFF',
 };
 
 const dark: typeof light = {
-  bg: '#0B1020',
-  card: '#151B2E',
-  text: '#E5E7EB',
-  muted: '#94A3B8',
-  border: '#263046',
-  primary: '#818CF8',
-  primaryText: '#0B1020',
-  danger: '#F87171',
-  success: '#4ADE80',
-  bubbleMe: '#6366F1',
+  bg: '#000000',
+  card: '#1C1C1E',
+  sheet: '#1C1C1E',
+  sheetCard: '#2C2C2E',
+  bar: '#121212',
+  text: '#FFFFFF',
+  muted: '#98989F',
+  placeholder: '#636366',
+  border: '#38383A',
+  fill: '#2C2C2E',
+  segment: '#636366',
+  primary: '#0A84FF',
+  primaryText: '#FFFFFF',
+  danger: '#FF453A',
+  success: '#30D158',
+  switchOn: '#30D158',
+  bubbleMe: '#0A84FF',
   bubbleMeText: '#FFFFFF',
-  bubbleBot: '#1E2640',
-  input: '#151B2E',
+  bubbleBot: '#26262A',
+  chatBg: '#000000',
 };
 
 export type Theme = typeof light;
